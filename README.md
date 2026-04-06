@@ -97,6 +97,53 @@ sudo systemctl status rpi_lux_monitor_bh1750_oled.service
 sudo journalctl -u rpi_lux_monitor_bh1750_oled.service -f
 ```
 
+## 6) Debugging
+
+Si algo no funciona, revisa estas tres cosas en este orden.
+
+### Estado del servicio
+
+```bash
+systemctl is-active rpi_lux_monitor_bh1750_oled.service
+systemctl is-enabled rpi_lux_monitor_bh1750_oled.service
+```
+
+Resultado esperado:
+- `active`: el monitor esta corriendo ahora mismo.
+- `enabled`: el monitor arrancara automaticamente al encender la Raspberry Pi.
+
+Si no ves esos valores, reinicia el servicio:
+
+```bash
+sudo systemctl restart rpi_lux_monitor_bh1750_oled.service
+```
+
+### Logs del servicio
+
+```bash
+sudo journalctl -u rpi_lux_monitor_bh1750_oled.service -n 50 --no-pager
+```
+
+Que debes ver:
+- `Started rpi_lux_monitor_bh1750_oled.service`
+- `OLED monitor iniciado.`
+
+Si aparecen errores como `Error inicializando hardware`, el problema suele estar en I2C, cableado, direccion de dispositivo o permisos.
+
+### Dispositivos I2C detectados
+
+```bash
+i2cdetect -y 1
+```
+
+Resultado esperado:
+- `23` para el sensor BH1750
+- `3c` para la pantalla OLED SSD1306
+
+Interpretacion rapida:
+- Si faltan `23` o `3c`, revisa cableado, alimentacion y que I2C este habilitado.
+- Si ambos aparecen, el bus I2C esta bien y el problema probablemente esta en la configuracion del servicio o en el script.
+
 ## Mejoras aplicadas en el codigo
 
 - Eliminado `shell=True` en llamadas a comandos.
