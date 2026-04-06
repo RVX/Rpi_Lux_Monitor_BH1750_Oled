@@ -12,9 +12,9 @@ from luma.oled.device import ssd1306
 
 # Minimal commands after editing this file:
 # - Run once after service-file changes: sudo systemctl daemon-reload
-# - Stop monitor: sudo systemctl stop oled_monitor.service
-# - Start monitor: sudo systemctl start oled_monitor.service
-# - Apply code changes quickly: sudo systemctl restart oled_monitor.service
+# - Stop monitor: sudo systemctl stop rpi_lux_monitor_bh1750_oled.service
+# - Start monitor: sudo systemctl start rpi_lux_monitor_bh1750_oled.service
+# - Apply code changes quickly: sudo systemctl restart rpi_lux_monitor_bh1750_oled.service
 
 # Hardware setup
 I2C_PORT = 1  # I2C bus number on Raspberry Pi (usually 1).
@@ -32,7 +32,7 @@ SYSINFO_REFRESH_SECONDS = 5.0  # Update period for user/IP/CPU temp.
 # Light thresholds
 LOW_LUX_THRESHOLD = 15.0  # Show low-light alert below this lux level.
 NIGHT_LUX_THRESHOLD = 5.0  # Switch to dim contrast below this lux level.
-LUX_FOR_MAX_CONTRAST = 120.0  # Lux leel where display reaches MAX_CONTRAST.
+LUX_FOR_MAX_CONTRAST = 120.0  # Lux level where display reaches MAX_CONTRAST.
 CONTRAST_GAMMA = 0.70  # <1.0 brightens faster, >1.0 brightens slower.
 
 # Display brightness

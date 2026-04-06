@@ -50,7 +50,7 @@ pip install luma.oled smbus2 pillow
 ```bash
 cd ~
 source screen_sensor/bin/activate
-python3 oled_monitor.py
+python3 rpi_lux_monitor_bh1750_oled.py
 ```
 
 ## 4) Servicio systemd (arranque automatico)
@@ -58,14 +58,14 @@ python3 oled_monitor.py
 Crear archivo:
 
 ```bash
-sudo nano /etc/systemd/system/oled_monitor.service
+sudo nano /etc/systemd/system/rpi_lux_monitor_bh1750_oled.service
 ```
 
 Contenido:
 
 ```ini
 [Unit]
-Description=OLED monitor service
+Description=Rpi Lux Monitor BH1750 OLED service
 After=network-online.target
 Wants=network-online.target
 
@@ -73,7 +73,7 @@ Wants=network-online.target
 Type=simple
 User=rvx
 WorkingDirectory=/home/rvx
-ExecStart=/home/rvx/screen_sensor/bin/python /home/rvx/oled_monitor.py
+ExecStart=/home/rvx/screen_sensor/bin/python /home/rvx/rpi_lux_monitor_bh1750_oled.py
 Environment=PYTHONUNBUFFERED=1
 Restart=always
 RestartSec=3
@@ -86,15 +86,15 @@ Activar:
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable oled_monitor.service
-sudo systemctl restart oled_monitor.service
+sudo systemctl enable rpi_lux_monitor_bh1750_oled.service
+sudo systemctl restart rpi_lux_monitor_bh1750_oled.service
 ```
 
 ## 5) Operacion y diagnostico
 
 ```bash
-sudo systemctl status oled_monitor.service
-sudo journalctl -u oled_monitor.service -f
+sudo systemctl status rpi_lux_monitor_bh1750_oled.service
+sudo journalctl -u rpi_lux_monitor_bh1750_oled.service -f
 ```
 
 ## Mejoras aplicadas en el codigo
@@ -105,7 +105,7 @@ sudo journalctl -u oled_monitor.service -f
 - Manejo robusto de errores de sensor (muestra `SENSOR ERROR` en OLED).
 - Cierre limpio con `SIGINT` y `SIGTERM`.
 
-## Ajustes rapidos en oled_monitor.py
+## Ajustes rapidos en rpi_lux_monitor_bh1750_oled.py
 
 Parametros utiles:
 - `REFRESH_SECONDS`: refresco de pantalla.
