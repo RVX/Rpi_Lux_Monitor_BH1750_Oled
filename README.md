@@ -1,25 +1,33 @@
 # Monitor OLED + BH1750 para Raspberry Pi
 
-Monitor en tiempo real para Raspberry Pi con pantalla OLED SSD1306 (128x64, I2C) y sensor de luz BH1750.
+Monitor en tiempo real para Raspberry Pi con pantalla OLED SSD1306 (128x64, I2C) y uno o dos sensores de luz BH1750.
 
 Muestra:
 - Usuario y hostname
 - IP local
 - Temperatura CPU
-- Lux actual y grafica de tendencia
+- `L1` y `L2` con lectura individual de cada sensor
+- `Av` con la media de los sensores disponibles
+- Grafica vertical de tendencia en el lado derecho
 - Alerta de baja iluminacion
+- `NoS` si un sensor no responde
 
 ## Hardware
 
 - Raspberry Pi (probado en Raspberry Pi 5)
 - OLED SSD1306 I2C (direccion habitual: 0x3C)
-- BH1750 I2C (direccion habitual: 0x23)
+- BH1750 I2C principal en `0x23` (ADDR a GND)
+- BH1750 I2C secundario opcional en `0x5C` (ADDR a 3.3V)
 
 Conexion tipica en GPIO:
 - VCC -> 3.3V
 - GND -> GND
 - SDA -> GPIO2 (pin 3)
 - SCL -> GPIO3 (pin 5)
+
+Si usas dos BH1750, ambos comparten el mismo bus I2C; lo unico que cambia es el pin `ADDR`:
+- Sensor 1: `ADDR` a GND -> `0x23`
+- Sensor 2: `ADDR` a 3.3V -> `0x5C`
 
 ## 1) Habilitar I2C
 
@@ -33,7 +41,10 @@ Opcional para verificar dispositivos:
 i2cdetect -y 1
 ```
 
-Debes ver normalmente `23` y `3c`.
+Debes ver normalmente:
+- `23` para el primer BH1750
+- `5c` para el segundo BH1750, si esta conectado
+- `3c` para la OLED
 
 ## 2) Entorno virtual e instalacion
 
@@ -52,6 +63,20 @@ cd ~
 source screen_sensor/bin/activate
 python3 rpi_lux_monitor_bh1750_oled.py
 ```
+
+## Pantalla OLED actual
+
+Distribucion actual en pantalla:
+- Fila superior: `usuario@host` y temperatura CPU
+- Debajo: IP local completa
+- Siguiente fila: `L1` y `L2` en la misma linea
+- Fila inferior izquierda: `Av` con la media de sensores validos
+- Lado derecho: grafica vertical de tendencia
+
+Comportamiento:
+- Si un sensor falla, se muestra `NoS` en su posicion
+- Si ambos fallan, aparece `SENSOR ERROR`
+- Si solo uno falla, la media `Av` se calcula con el sensor que siga funcionando
 
 ## 4) Servicio systemd (arranque automatico)
 
@@ -137,20 +162,25 @@ i2cdetect -y 1
 ```
 
 Resultado esperado:
-- `23` para el sensor BH1750
+- `23` para el BH1750 principal
+- `5c` para el BH1750 secundario, si esta conectado
 - `3c` para la pantalla OLED SSD1306
 
 Interpretacion rapida:
 - Si faltan `23` o `3c`, revisa cableado, alimentacion y que I2C este habilitado.
-- Si ambos aparecen, el bus I2C esta bien y el problema probablemente esta en la configuracion del servicio o en el script.
+- Si usas dos sensores y falta `5c`, revisa el cableado del segundo BH1750 y su pin `ADDR`.
+- Si aparecen las direcciones esperadas, el bus I2C esta bien y el problema probablemente esta en la configuracion del servicio o en el script.
 
 ## Mejoras aplicadas en el codigo
 
 - Eliminado `shell=True` en llamadas a comandos.
 - Lectura de temperatura optimizada desde `/sys/class/thermal/thermal_zone0/temp`.
 - Cache de telemetria de sistema (IP/temperatura) para reducir carga de CPU.
-- Manejo robusto de errores de sensor (muestra `SENSOR ERROR` en OLED).
+- Soporte para dos BH1750 en `0x23` y `0x5C`.
+- Media automatica de lecturas validas.
+- Manejo robusto de errores de sensor (muestra `NoS` por sensor y `SENSOR ERROR` si fallan todos).
 - Cierre limpio con `SIGINT` y `SIGTERM`.
+- Grafica vertical compacta para dejar espacio a lecturas individuales.
 
 ## Ajustes rapidos en rpi_lux_monitor_bh1750_oled.py
 
