@@ -19,7 +19,9 @@ from luma.oled.device import ssd1306
 # Hardware setup
 I2C_PORT = 1  # I2C bus number on Raspberry Pi (usually 1).
 OLED_ADDR = 0x3C  # OLED I2C address (common: 0x3C or 0x3D).
-BH1750_ADDR = 0x23  # BH1750 I2C address (common: 0x23 or 0x5C).
+# BH1750 addresses: ADDR pin to GND = 0x23, ADDR pin to 3.3V = 0x5C.
+# Add or remove addresses from this list to support 1, 2, or (with a TCA9548A) 3+ sensors.
+BH1750_ADDRESSES = [0x23, 0x5C] # use 0x23 for first sensor, 0x5C for second sensor
 BH1750_MODE = 0x10  # BH1750 continuous high-resolution mode.
 
 # Data/history tuning
@@ -38,6 +40,12 @@ CONTRAST_GAMMA = 0.70  # <1.0 brightens faster, >1.0 brightens slower.
 # Display brightness
 MIN_CONTRAST = 1  # Min contrast level of screen in night mode.
 MAX_CONTRAST = 200  # Max contrast level of screen in day mode.
+
+# Trend graph geometry (right strip, x=87-127, y=26-63)
+GRAPH_X = 87       # left edge of graph strip
+GRAPH_Y_BASE = 63  # bottom pixel of graph
+GRAPH_H = 37       # max bar height in pixels
+GRAPH_W = 128 - GRAPH_X  # 41 pixels wide → 41 samples visible
 
 RUNNING = True
 
@@ -99,13 +107,22 @@ def get_sys_info():
     return user_host, ip, temp
 
 
-def read_lux(bus):
+def read_lux_single(bus, addr):
+    # Returns lux float from one sensor, or None on I2C error.
     try:
-        data = bus.read_i2c_block_data(BH1750_ADDR, BH1750_MODE, 2)
+        data = bus.read_i2c_block_data(addr, BH1750_MODE, 2)
         return (data[0] << 8 | data[1]) / 1.2
     except Exception:
-        # None means "sensor read failed" (different from real 0.0 lux).
         return None
+
+
+def read_lux_average(bus):
+    # Poll every address in BH1750_ADDRESSES and return (avg, readings_list).
+    # avg is None only if ALL sensors fail; individual entries are None on per-sensor error.
+    readings = [read_lux_single(bus, addr) for addr in BH1750_ADDRESSES]
+    valid = [v for v in readings if v is not None]
+    avg = sum(valid) / len(valid) if valid else None
+    return avg, readings
 
 
 def trim_text(text, max_chars):
@@ -137,31 +154,44 @@ def compute_contrast_from_lux(lux):
     return int(round(MIN_CONTRAST + (MAX_CONTRAST - MIN_CONTRAST) * curved))
 
 
-def draw_dashboard(device, history, user_info, ip, temp, lux, blink_state):
-    # This function only renders UI; data acquisition stays in main().
+def draw_dashboard(device, history, user_info, ip, temp, lux, lux_readings, blink_state):
+    # Layout (128x64 OLED, yellow zone = y 0-15, blue zone = y 16-63):
+    #   y= 0 : user@host (left)   temp (right)      ← yellow zone
+    #   y=18 : full-width IP                         ← blue zone, same as original
+    #   y=34 : L1:xxxx   L2:xxxx  (x 0-86)          ← left column
+    #   y=50 : Av:xxx.x LX        (x 0-86)          ← left column
+    #   x=87-127, y=26-63 : right-strip trend graph  ← see GRAPH_* constants
     with canvas(device) as draw:
         draw.text((0, 0), trim_text(user_info, 15), fill="white")
         draw.text((90, 0), trim_text(temp, 6), fill="white")
         draw.text((0, 18), trim_text(ip, 21), fill="white")
 
+        # Individual readings — always shown so sensor faults are immediately visible.
+        l1 = lux_readings[0]  # always present; len(BH1750_ADDRESSES) >= 1
+        l2 = lux_readings[1] if len(lux_readings) > 1 else None
+        l1_str = f"L1:{int(round(l1))}" if l1 is not None else "L1:NoS"
+        l2_str = f"L2:{int(round(l2))}" if l2 is not None else "L2:NoS"
+        draw.text((0, 34), l1_str, fill="white")
+        draw.text((45, 34), l2_str, fill="white")
+
         if lux is None:
-            draw.text((15, 38), "SENSOR ERROR", fill="white")
-            draw.text((15, 50), "CHECK I2C", fill="white")
+            draw.text((0, 50), "SENSOR ERROR", fill="white")
             return blink_state
 
         if lux < LOW_LUX_THRESHOLD:
             if blink_state:
-                draw.text((20, 38), "LOW LUX LEVEL!", fill="white")
-                draw.text((45, 50), f"{lux:.2f} LX", fill="white")
+                draw.text((0, 50), f"!LOW! {lux:.1f} LX", fill="white")
             return not blink_state
 
-        draw.text((0, 35), f"Luz: {lux:.2f} LX", fill="white")
+        draw.text((0, 50), f"Av:{lux:.1f} LX", fill="white")
+
+        # Right-strip graph: last GRAPH_W samples, one pixel per sample.
+        recent = list(history)[-GRAPH_W:]
         points = []
-        for i, val in enumerate(history):
-            # 64 history samples map to 128 px width (2 px per point index).
-            x = i * 2
-            y_height = int(min((val / 1000) * 15, 15))
-            y = 63 - y_height
+        for i, val in enumerate(recent):
+            x = GRAPH_X + i
+            y_height = int(min((val / 1000.0) * GRAPH_H, GRAPH_H))
+            y = GRAPH_Y_BASE - y_height
             points.append((x, y))
 
         if len(points) > 1:
@@ -185,9 +215,10 @@ def main():
 
     history = deque([0.0] * HISTORY_SIZE, maxlen=HISTORY_SIZE)
     blink_state = True
-    # Cache slow-changing data to reduce CPU overhead.
-    last_sysinfo_update = 0.0
+    # Cache slow-changing data; initialise timestamp so the first loop
+    # iteration does not trigger a redundant second call to get_sys_info().
     user_info, ip, temp = get_sys_info()
+    last_sysinfo_update = time.monotonic()
 
     try:
         while RUNNING:
@@ -197,7 +228,7 @@ def main():
                 user_info, ip, temp = get_sys_info()
                 last_sysinfo_update = now
 
-            lux = read_lux(bus)
+            lux, lux_readings = read_lux_average(bus)
 
             if lux is not None:
                 history.append(lux)
@@ -210,7 +241,7 @@ def main():
             except Exception as exc:
                 print(f"No se pudo ajustar contraste: {exc}", flush=True)
 
-            blink_state = draw_dashboard(device, history, user_info, ip, temp, lux, blink_state)
+            blink_state = draw_dashboard(device, history, user_info, ip, temp, lux, lux_readings, blink_state)
             time.sleep(REFRESH_SECONDS)
     finally:
         try:
